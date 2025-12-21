@@ -9,4 +9,7 @@ const basePath = process.env.VITE_BASE_PATH ?? (repositoryName ? `/${repositoryN
 export default defineConfig({
   base: basePath,
   plugins: [tailwindcss(), react()],
+  define: {
+    __APP_VERSION__: JSON.stringify(process.env.npm_package_version),
+  },
 });

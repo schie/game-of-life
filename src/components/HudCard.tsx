@@ -41,6 +41,7 @@ const snapCorner = (x: number, y: number): Corner => {
   const horiz = x < window.innerWidth / 2 ? 'left' : 'right';
   return `${vert}-${horiz}` as Corner;
 };
+const APP_VERSION = __APP_VERSION__;
 
 export function HudCard({
   generation,
@@ -163,6 +164,9 @@ export function HudCard({
             unbounded grid.
           </p>
         </div>
+        <span className="inline-flex items-center gap-2 self-start rounded-full border border-base-300/60 bg-base-100/60 px-3 py-1 text-xs font-semibold text-slate-200 shadow">
+          v{APP_VERSION}
+        </span>
       </header>
 
       <HistoryChart history={history} generation={generation} alive={aliveCount} />
