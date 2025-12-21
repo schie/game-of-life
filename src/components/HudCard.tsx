@@ -186,9 +186,12 @@ export function HudCard({
       <div className="text-sm text-slate-400 space-y-1">
         <p className="font-semibold text-slate-300">Rules</p>
         <ul className="list-disc space-y-1 pl-4">
-          <li>A live cell survives with 2&ndash;3 neighbors.</li>
-          <li>Births happen with exactly 3 neighbors.</li>
-          <li>Pan, zoom, and paint anywhere—there are no edges.</li>
+          <li>Any live cell with fewer than two live neighbors dies (underpopulation).</li>
+          <li>Any live cell with two or three live neighbors lives on.</li>
+          <li>Any live cell with more than three live neighbors dies (overpopulation).</li>
+          <li>
+            Any dead cell with exactly three live neighbors becomes a live cell (reproduction).
+          </li>
         </ul>
       </div>
     </div>
