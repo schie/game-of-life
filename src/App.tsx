@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import * as d3 from 'd3';
 import { HudCard } from './components/HudCard';
 import {
@@ -14,6 +14,34 @@ const INITIAL_SPEED = 140;
 const VIEWBOX_WIDTH = 1400;
 const VIEWBOX_HEIGHT = 900;
 const HISTORY_LENGTH = 400;
+const VERTEX_SRC = `
+  attribute vec2 a_position;
+  uniform vec2 u_translate;
+  uniform float u_scale;
+  uniform vec2 u_canvasSize;
+  uniform float u_cellSize;
+  uniform float u_padding;
+  void main() {
+    float wx = a_position.x * u_cellSize;
+    float wy = a_position.y * u_cellSize;
+    float sx = (wx * u_scale + u_translate.x) / u_canvasSize.x * 2.0 - 1.0;
+    float sy = (wy * u_scale + u_translate.y) / u_canvasSize.y * 2.0 - 1.0;
+    gl_Position = vec4(sx, -sy, 0.0, 1.0);
+    gl_PointSize = (u_cellSize - u_padding) * u_scale;
+  }
+`;
+const FRAG_SRC = `
+  precision mediump float;
+  uniform float u_corner;
+  void main() {
+    vec2 q = abs(gl_PointCoord - 0.5) - vec2(0.5 - u_corner);
+    float dist = length(max(q, 0.0));
+    if (dist > u_corner) {
+      discard;
+    }
+    gl_FragColor = vec4(0.133, 0.827, 0.933, 1.0);
+  }
+`;
 
 function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -27,23 +55,17 @@ function App() {
   const zoomRef = useRef(d3.zoomIdentity);
   const cellsRef = useRef<LiveCell[]>([]);
   const [running, setRunning] = useState(true);
+  runningRef.current = running;
   const [generation, setGeneration] = useState(0);
   const [density, setDensity] = useState(INITIAL_DENSITY);
   const [speed, setSpeed] = useState(INITIAL_SPEED);
+  speedRef.current = speed;
   const [aliveCount, setAliveCount] = useState(0);
   const [history, setHistory] = useState<Array<{ generation: number; alive: number }>>([]);
 
-  const sendToWorker = (message: WorkerMessage) => {
+  const sendToWorker = useCallback((message: WorkerMessage) => {
     workerRef.current?.postMessage(message);
-  };
-
-  useEffect(() => {
-    speedRef.current = speed;
-  }, [speed]);
-
-  useEffect(() => {
-    runningRef.current = running;
-  }, [running]);
+  }, []);
 
   useEffect(() => {
     const worker = new Worker(new URL('./lifeWorker.ts', import.meta.url), { type: 'module' });
@@ -88,36 +110,6 @@ function App() {
     resize();
     window.addEventListener('resize', resize);
 
-    const vertexSrc = `
-      attribute vec2 a_position;
-      uniform vec2 u_translate;
-      uniform float u_scale;
-      uniform vec2 u_canvasSize;
-      uniform float u_cellSize;
-      uniform float u_padding;
-      void main() {
-        float wx = a_position.x * u_cellSize;
-        float wy = a_position.y * u_cellSize;
-        float sx = (wx * u_scale + u_translate.x) / u_canvasSize.x * 2.0 - 1.0;
-        float sy = (wy * u_scale + u_translate.y) / u_canvasSize.y * 2.0 - 1.0;
-        gl_Position = vec4(sx, -sy, 0.0, 1.0);
-        gl_PointSize = (u_cellSize - u_padding) * u_scale;
-      }
-    `;
-
-    const fragSrc = `
-      precision mediump float;
-      uniform float u_corner;
-      void main() {
-        vec2 q = abs(gl_PointCoord - 0.5) - vec2(0.5 - u_corner);
-        float dist = length(max(q, 0.0));
-        if (dist > u_corner) {
-          discard;
-        }
-        gl_FragColor = vec4(0.133, 0.827, 0.933, 1.0);
-      }
-    `;
-
     const compile = (type: number, src: string) => {
       const shader = gl.createShader(type)!;
       gl.shaderSource(shader, src);
@@ -126,8 +118,8 @@ function App() {
     };
 
     const program = gl.createProgram()!;
-    gl.attachShader(program, compile(gl.VERTEX_SHADER, vertexSrc));
-    gl.attachShader(program, compile(gl.FRAGMENT_SHADER, fragSrc));
+    gl.attachShader(program, compile(gl.VERTEX_SHADER, VERTEX_SRC));
+    gl.attachShader(program, compile(gl.FRAGMENT_SHADER, FRAG_SRC));
     gl.linkProgram(program);
     gl.useProgram(program);
 
@@ -235,7 +227,7 @@ function App() {
         .on('pointerleave', null)
         .on('contextmenu', null);
     };
-  }, []);
+  }, [sendToWorker]);
 
   useEffect(() => {
     timerRef.current?.stop();
@@ -246,9 +238,9 @@ function App() {
     }, speedRef.current);
 
     return () => timerRef.current?.stop();
-  }, [running, speed]);
+  }, [running, sendToWorker, speed]);
 
-  const getViewportBounds = (): Bounds | undefined => {
+  const getViewportBounds = useCallback((): Bounds | undefined => {
     const canvasEl = canvasRef.current;
     if (!canvasEl) return undefined;
     const rect = canvasEl.getBoundingClientRect();
@@ -259,22 +251,26 @@ function App() {
     const minRow = Math.floor(Math.min(topLeft[1], bottomRight[1]) / CELL_SIZE);
     const maxRow = Math.ceil(Math.max(topLeft[1], bottomRight[1]) / CELL_SIZE);
     return { minCol, maxCol, minRow, maxRow };
-  };
+  }, []);
 
-  const handleRandomize = () => {
+  const handleRandomize = useCallback(() => {
     const bounds = getViewportBounds();
     sendToWorker({ type: 'randomize', payload: { density, bounds } });
     setHistory([]);
-  };
+  }, [density, getViewportBounds, sendToWorker]);
 
-  const handleClear = () => {
+  const handleClear = useCallback(() => {
     sendToWorker({ type: 'clear' });
     setHistory([]);
-  };
+  }, [sendToWorker]);
 
-  const handleStep = () => {
+  const handleStep = useCallback(() => {
     sendToWorker({ type: 'step' });
-  };
+  }, [sendToWorker]);
+
+  const handleToggleRunning = useCallback(() => {
+    setRunning((r) => !r);
+  }, []);
 
   return (
     <div className="relative h-screen w-full overflow-hidden bg-linear-to-bl from-slate-950 via-slate-900 to-slate-950 text-slate-100 font-mono">
@@ -287,7 +283,7 @@ function App() {
         aliveCount={aliveCount}
         history={history}
         running={running}
-        onToggleRunning={() => setRunning((r) => !r)}
+        onToggleRunning={handleToggleRunning}
         onStep={handleStep}
         onRandomize={handleRandomize}
         onClear={handleClear}

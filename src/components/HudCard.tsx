@@ -1,4 +1,12 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type CSSProperties,
+} from 'react';
 import { Controls } from './Controls';
 import { HistoryChart } from './HistoryChart';
 
@@ -21,6 +29,19 @@ type Props = {
 
 type Corner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
 
+const cornerStyles: Record<Corner, CSSProperties> = {
+  'top-left': { top: 18, left: 18, right: 'auto', bottom: 'auto' },
+  'top-right': { top: 18, right: 18, left: 'auto', bottom: 'auto' },
+  'bottom-left': { bottom: 18, left: 18, right: 'auto', top: 'auto' },
+  'bottom-right': { bottom: 18, right: 18, left: 'auto', top: 'auto' },
+};
+
+const snapCorner = (x: number, y: number): Corner => {
+  const vert = y < window.innerHeight / 2 ? 'top' : 'bottom';
+  const horiz = x < window.innerWidth / 2 ? 'left' : 'right';
+  return `${vert}-${horiz}` as Corner;
+};
+
 export function HudCard({
   generation,
   aliveCount,
@@ -39,83 +60,101 @@ export function HudCard({
   const hudSizeRef = useRef({ width: 0, height: 0 });
   const dragOffsetRef = useRef({ x: 0, y: 0 });
   const dragPointerIdRef = useRef<number | null>(null);
+  const draggingRef = useRef(false);
+  const pointerUpHandlerRef = useRef<((event: PointerEvent) => void) | null>(null);
+  const pointerCancelHandlerRef = useRef<((event: PointerEvent) => void) | null>(null);
   const [corner, setCorner] = useState<Corner>('top-left');
   const [dragging, setDragging] = useState(false);
   const [floatingPos, setFloatingPos] = useState<{ x: number; y: number } | null>(null);
 
-  const snapCorner = (x: number, y: number): Corner => {
-    const vert = y < window.innerHeight / 2 ? 'top' : 'bottom';
-    const horiz = x < window.innerWidth / 2 ? 'left' : 'right';
-    return `${vert}-${horiz}` as Corner;
-  };
+  const handlePointerMove = useCallback(
+    (event: PointerEvent | ReactPointerEvent<HTMLDivElement>) => {
+      if (!draggingRef.current || dragPointerIdRef.current !== event.pointerId) return;
+      const margin = 12;
+      const { width, height } = hudSizeRef.current;
+      const nextX = event.clientX - dragOffsetRef.current.x;
+      const nextY = event.clientY - dragOffsetRef.current.y;
+      const clampedX = Math.min(Math.max(nextX, margin), window.innerWidth - width - margin);
+      const clampedY = Math.min(Math.max(nextY, margin), window.innerHeight - height - margin);
+      setFloatingPos({ x: clampedX, y: clampedY });
+    },
+    []
+  );
 
-  const handlePointerMove = (event: PointerEvent | ReactPointerEvent<HTMLDivElement>) => {
-    if (!dragging || dragPointerIdRef.current !== event.pointerId) return;
-    const margin = 12;
-    const { width, height } = hudSizeRef.current;
-    const nextX = event.clientX - dragOffsetRef.current.x;
-    const nextY = event.clientY - dragOffsetRef.current.y;
-    const clampedX = Math.min(Math.max(nextX, margin), window.innerWidth - width - margin);
-    const clampedY = Math.min(Math.max(nextY, margin), window.innerHeight - height - margin);
-    setFloatingPos({ x: clampedX, y: clampedY });
-  };
+  const endDrag = useCallback(
+    (event?: PointerEvent | ReactPointerEvent<HTMLDivElement>) => {
+      if (!draggingRef.current) return;
+      draggingRef.current = false;
+      setDragging(false);
+      dragPointerIdRef.current = null;
+      if (event) {
+        const rect = hudRef.current?.getBoundingClientRect();
+        const centerX = rect ? rect.left + rect.width / 2 : event.clientX;
+        const centerY = rect ? rect.top + rect.height / 2 : event.clientY;
+        setCorner(snapCorner(centerX, centerY));
+      }
+      setFloatingPos(null);
+      window.removeEventListener('pointermove', handlePointerMove);
+      if (pointerUpHandlerRef.current) {
+        window.removeEventListener('pointerup', pointerUpHandlerRef.current);
+      }
+      if (pointerCancelHandlerRef.current) {
+        window.removeEventListener('pointercancel', pointerCancelHandlerRef.current);
+      }
+      pointerUpHandlerRef.current = null;
+      pointerCancelHandlerRef.current = null;
+    },
+    [handlePointerMove]
+  );
 
-  const endDrag = (event?: PointerEvent | ReactPointerEvent<HTMLDivElement>) => {
-    if (!dragging) return;
-    setDragging(false);
-    dragPointerIdRef.current = null;
-    if (event) {
+  const handlePointerDown = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      const target = event.target as HTMLElement;
+      if (target.closest('button, input, a, label')) return;
       const rect = hudRef.current?.getBoundingClientRect();
-      const centerX = rect ? rect.left + rect.width / 2 : event.clientX;
-      const centerY = rect ? rect.top + rect.height / 2 : event.clientY;
-      setCorner(snapCorner(centerX, centerY));
-    }
-    setFloatingPos(null);
-    window.removeEventListener('pointermove', handlePointerMove);
-    window.removeEventListener('pointerup', endDrag as (ev: PointerEvent) => void);
-    window.removeEventListener('pointercancel', endDrag as (ev: PointerEvent) => void);
-  };
-
-  const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const target = event.target as HTMLElement;
-    if (target.closest('button, input, a, label')) return;
-    const rect = hudRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    event.preventDefault();
-    dragPointerIdRef.current = event.pointerId;
-    dragOffsetRef.current = { x: event.clientX - rect.left, y: event.clientY - rect.top };
-    hudSizeRef.current = { width: rect.width, height: rect.height };
-    setDragging(true);
-    setFloatingPos({ x: rect.left, y: rect.top });
-    window.addEventListener('pointermove', handlePointerMove);
-    window.addEventListener('pointerup', endDrag as (ev: PointerEvent) => void);
-    window.addEventListener('pointercancel', endDrag as (ev: PointerEvent) => void);
-  };
+      if (!rect) return;
+      event.preventDefault();
+      dragPointerIdRef.current = event.pointerId;
+      dragOffsetRef.current = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+      hudSizeRef.current = { width: rect.width, height: rect.height };
+      draggingRef.current = true;
+      setDragging(true);
+      setFloatingPos({ x: rect.left, y: rect.top });
+      window.addEventListener('pointermove', handlePointerMove);
+      pointerUpHandlerRef.current = (ev: PointerEvent) => endDrag(ev);
+      pointerCancelHandlerRef.current = (ev: PointerEvent) => endDrag(ev);
+      window.addEventListener('pointerup', pointerUpHandlerRef.current);
+      window.addEventListener('pointercancel', pointerCancelHandlerRef.current);
+    },
+    [endDrag, handlePointerMove]
+  );
 
   useEffect(() => {
     return () => endDrag();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [endDrag]);
 
-  const cornerStyles: Record<Corner, React.CSSProperties> = {
-    'top-left': { top: 18, left: 18, right: 'auto', bottom: 'auto' },
-    'top-right': { top: 18, right: 18, left: 'auto', bottom: 'auto' },
-    'bottom-left': { bottom: 18, left: 18, right: 'auto', top: 'auto' },
-    'bottom-right': { bottom: 18, right: 18, left: 'auto', top: 'auto' },
-  };
+  const hudStyle = useMemo<CSSProperties>(() => {
+    if (dragging && floatingPos) {
+      return { top: floatingPos.y, left: floatingPos.x };
+    }
+    return cornerStyles[corner];
+  }, [corner, dragging, floatingPos]);
 
-  const hudStyle: React.CSSProperties =
-    dragging && floatingPos ? { top: floatingPos.y, left: floatingPos.x } : cornerStyles[corner];
+  const cardClassName = useMemo(
+    () =>
+      `absolute z-10 grid w-full max-w-xl gap-3 rounded-2xl border border-base-300/60 bg-base-200/80 p-5 shadow-2xl backdrop-blur-md select-none ${
+        dragging ? 'transition-none' : 'transition-[top,right,bottom,left] duration-200 ease-out'
+      }`,
+    [dragging]
+  );
+
+  const cardStyle = useMemo(
+    () => ({ ...hudStyle, touchAction: 'none', cursor: dragging ? 'grabbing' : 'grab' }),
+    [dragging, hudStyle]
+  );
 
   return (
-    <div
-      className={`absolute z-10 grid w-full max-w-xl gap-3 rounded-2xl border border-base-300/60 bg-base-200/80 p-5 shadow-2xl backdrop-blur-md select-none ${
-        dragging ? 'transition-none' : 'transition-[top,right,bottom,left] duration-200 ease-out'
-      }`}
-      ref={hudRef}
-      style={{ ...hudStyle, touchAction: 'none', cursor: dragging ? 'grabbing' : 'grab' }}
-      onPointerDown={handlePointerDown}
-    >
+    <div className={cardClassName} ref={hudRef} style={cardStyle} onPointerDown={handlePointerDown}>
       <header className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
         <div className="space-y-2">
           <h1 className="text-2xl font-semibold">Infinite Game of Life</h1>
@@ -140,10 +179,14 @@ export function HudCard({
         onDensityChange={onDensityChange}
       />
 
-      <p className="text-sm text-slate-400">
-        Rules: a live cell survives with 2–3 neighbors, births happen with exactly 3. Pan, zoom, and
-        paint anywhere—there are no edges.
-      </p>
+      <div className="text-sm text-slate-400 space-y-1">
+        <p className="font-semibold text-slate-300">Rules</p>
+        <ul className="list-disc space-y-1 pl-4">
+          <li>A live cell survives with 2&ndash;3 neighbors.</li>
+          <li>Births happen with exactly 3 neighbors.</li>
+          <li>Pan, zoom, and paint anywhere—there are no edges.</li>
+        </ul>
+      </div>
     </div>
   );
 }
