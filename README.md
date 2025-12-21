@@ -1,73 +1,43 @@
-# React + TypeScript + Vite
+# Infinite Game of Life
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+A React + Web Worker + WebGL implementation of [Conway's Game of Life](https://en.wikipedia.org/wiki/Conway%27s_Game_of_Life) with an unbounded grid and a draggable HUD for controls and stats. Pan and zoom freely, paint cells while paused, then watch patterns ripple across the board at your chosen speed.
 
-Currently, two official plugins are available:
+![Infinite Game of Life demo](GOL.gif)
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+## Features
 
-## React Compiler
+- WebGL point rendering keeps large fields smooth while you explore.
+- D3 zoom/pan with clamped drag to keep the HUD out of the way.
+- Pause to paint cells (left click to add, right click/Alt to erase), or step one tick at a time.
+- Adjustable tick speed and random seed density so you can tweak the simulation feel.
+- Live chart of recent generations and alive counts, plus a quick clear/reset.
+- Simulation runs in a Web Worker to keep the UI responsive.
 
-The React Compiler is currently not compatible with SWC. See [this issue](https://github.com/vitejs/vite-plugin-react/issues/428) for tracking the progress.
+## Getting Started
 
-## Expanding the ESLint configuration
+1. Install dependencies (Node 18+ recommended):
+   ```bash
+   npm install
+   ```
+2. Start the dev server:
+   ```bash
+   npm run dev
+   ```
+   The HUD shows the app version pulled from `npm_package_version`.
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+## Scripts
 
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
+- `npm run build` — Type-check then create a production build.
+- `npm run preview` — Serve the production build locally.
+- `npm run lint` — ESLint over the project.
 
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
+## Controls & Tips
 
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-```
+- **Run/Pause** toggles the simulation; **Step** advances a single tick (when paused).
+- **Randomize** seeds only the visible area using the current density slider; **Clear** wipes the board.
+- **Paint** when paused: left click adds life, right click or `Alt` removes. Drag to scribble.
+- **Zoom/Pan** anywhere—there are no edges. Use the history chart to spot stability or growth.
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+## Deployment notes
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
-
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-```
+The Vite `base` path auto-derives from `GITHUB_REPOSITORY`, but you can override with `VITE_BASE_PATH` for custom hosting.
